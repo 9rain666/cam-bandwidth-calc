@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>摄像头带宽计算器 · 分辨率 × 帧率 × 接口带宽</title>
+<style>
+  :root{
+    --bg:#0f1115; --card:#181c23; --line:#262c36; --txt:#e6e9ef; --dim:#8b98a8;
+    --ok:#48bb78; --bad:#e53e3e; --warn:#dd9b2b; --acc:#63b3ed;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;
+       line-height:1.6;padding:16px 14px 40px}
+  .wrap{max-width:900px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+        padding:14px;margin-bottom:12px}
+  .card h2{font-size:14px;margin:0 0 10px;color:var(--acc);font-weight:600}
+  label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
+  input,select{width:100%;background:#0d1016;color:var(--txt);
+        border:1px solid var(--line);border-radius:8px;padding:9px 10px;
+        font-size:15px;font-family:inherit}
+  input:focus,select:focus{outline:none;border-color:var(--acc)}
+  .row{display:flex;gap:10px}
+  .row>div{flex:1}
+  .presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .presets button{background:#2d3748;color:#cbd5e0;border:0;border-radius:7px;
+        padding:6px 9px;font-size:12px;cursor:pointer;font-family:inherit}
+  .presets button:hover{background:#3a4657}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--dim);font-weight:500;font-size:12px}
+  td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .badge{display:inline-block;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:600}
+  .b-ok{background:rgba(72,187,120,.16);color:var(--ok)}
+  .b-bad{background:rgba(229,62,62,.16);color:var(--bad)}
+  .b-warn{background:rgba(221,155,43,.16);color:var(--warn)}
+  .verdict{font-size:14px;padding:12px 14px;border-radius:10px;margin-top:4px}
+  .v-ok{background:rgba(72,187,120,.12);border:1px solid rgba(72,187,120,.4)}
+  .v-bad{background:rgba(229,62,62,.12);border:1px solid rgba(229,62,62,.4)}
+  .v-warn{background:rgba(221,155,43,.12);border:1px solid rgba(221,155,43,.4)}
+  .verdict b{font-size:16px}
+  .hint{color:var(--dim);font-size:12px;margin-top:10px}
+  code{background:#0d1016;padding:1px 5px;border-radius:4px;font-size:12.5px;
+       color:#f6ad55;font-family:Consolas,monospace}
+  .foot{color:var(--dim);font-size:12px;margin-top:18px;text-align:center}
+  .foot a{color:var(--acc);text-decoration:none}
+  @media(max-width:560px){ .row{flex-direction:column} h1{font-size:18px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>📷 摄像头带宽计算器</h1>
+  <div class="sub">算清「分辨率 × 帧率」能不能跑：传感器像素率 / 接口带宽 / 曝光时间 三道坎</div>
+
+  <!-- ============ 输入 ============ -->
+  <div class="card">
+    <h2>1. 目标</h2>
+    <div class="row">
+      <div>
+        <label>宽度 W（像素）</label>
+        <input id="w" type="number" value="1280" min="1" step="1">
+      </div>
+      <div>
+        <label>高度 H（像素）</label>
+        <input id="h" type="number" value="720" min="1" step="1">
+      </div>
+      <div>
+        <label>帧率 FPS</label>
+        <input id="fps" type="number" value="30" min="1" step="1">
+      </div>
+    </div>
+    <div class="presets" id="presetRes"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. 硬件上限</h2>
+    <label>传感器（像素率上限）</label>
+    <select id="sensor"></select>
+    <label>接口（字节带宽上限）</label>
+    <select id="iface"></select>
+    <label>JPEG 质量（估算压缩率用，5 最清晰 · 20 最省）</label>
+    <input id="q" type="number" value="12" min="5" max="20" step="1">
+  </div>
+
+  <!-- ============ 结果 ============ -->
+  <div class="card">
+    <h2>3. 结果</h2>
+    <div id="verdict" class="verdict"></div>
+
+    <table>
+      <tr><th>项目</th><th>计算</th><th class="num">结果</th><th>判定</th></tr>
+      <tr>
+        <td>像素率</td><td class="num" id="c1"></td>
+        <td class="num" id="v1"></td><td id="j1"></td>
+      </tr>
+      <tr>
+        <td>raw RGB565 带宽</td><td class="num" id="c2"></td>
+        <td class="num" id="v2"></td><td id="j2"></td>
+      </tr>
+      <tr>
+        <td>JPEG 带宽（约）</td><td class="num" id="c3"></td>
+        <td class="num" id="v3"></td><td id="j3"></td>
+      </tr>
+      <tr>
+        <td>每帧曝光上限</td><td class="num" id="c4"></td>
+        <td class="num" id="v4"></td><td id="j4"></td>
+      </tr>
+      <tr>
+        <td>SD 卡写入（JPEG，需 10MB/s）</td><td class="num" id="c5"></td>
+        <td class="num" id="v5"></td><td id="j5"></td>
+      </tr>
+      <tr>
+        <td>串口 921600 传一帧</td><td class="num" id="c6"></td>
+        <td class="num" id="v6"></td><td id="j6"></td>
+      </tr>
+    </table>
+
+    <div class="hint" id="hint"></div>
+  </div>
+
+  <div class="foot">
+    自己写的小工具 · 配套文章《720p30 到底能不能跑？》<br>
+    数值均为理论估算，实际受光照、驱动、DMA、SD 卡速度影响
+  </div>
+</div>
+
+<script>
+/* ---------------- 预设 ---------------- */
+const RES = [
+  ["QVGA", 320, 240], ["VGA", 640, 480], ["SVGA", 800, 600],
+  ["1K", 1024, 768], ["720p", 1280, 720], ["SXGA", 1280, 1024],
+  ["UXGA", 1600, 1200], ["1080p", 1920, 1080]
+];
+const SENSORS = [
+  { n: "OV2640（200万，约 3000 万像素/秒）", mpix: 30 },
+  { n: "OV7670（30万，约 3000 万像素/秒）", mpix: 30 },
+  { n: "OV5640（500万，约 7600 万像素/秒）", mpix: 76 },
+  { n: "OV5647（500万，约 7600 万像素/秒）", mpix: 76 },
+  { n: "自定义…", mpix: 30, custom: true }
+];
+const IFACES = [
+  { n: "DVP 8-bit（PCLK 36MHz ≈ 36 MB/s）", mb: 36 },
+  { n: "DVP 10-bit（≈ 45 MB/s）", mb: 45 },
+  { n: "MIPI CSI-2 1 lane（≈ 125 MB/s）", mb: 125 },
+  { n: "MIPI CSI-2 2 lane（≈ 250 MB/s）", mb: 250 },
+  { n: "MIPI CSI-2 4 lane（≈ 500 MB/s）", mb: 500 },
+  { n: "自定义…", mb: 36, custom: true }
+];
+
+/* ---------------- 初始化下拉/按钮 ---------------- */
+const $ = id => document.getElementById(id);
+const selS = $("sensor"), selI = $("iface");
+
+SENSORS.forEach((s, i) => {
+  const o = document.createElement("option");
+  o.value = i; o.textContent = s.n; selS.appendChild(o);
+});
+IFACES.forEach((s, i) => {
+  const o = document.createElement("option");
+  o.value = i; o.textContent = s.n; selI.appendChild(o);
+});
+
+const pbox = $("presetRes");
+RES.forEach(([name, w, h]) => {
+  const b = document.createElement("button");
+  b.textContent = name + " " + w + "×" + h;
+  b.onclick = () => { $("w").value = w; $("h").value = h; calc(); };
+  pbox.appendChild(b);
+});
+
+/* ---------------- 计算 ---------------- */
+function fmt(x, d) {
+  if (!isFinite(x)) return "-";
+  return x.toFixed(d);
+}
+function mbps(bytes) { return bytes / 1e6; }
+
+/* JPEG 字节/像素 的粗略模型（q 越小越清晰） */
+function bytesPerPx(q) {
+  const t = {
+    5: 0.24, 6: 0.22, 7: 0.20, 8: 0.18, 9: 0.17, 10: 0.16,
+    11: 0.14, 12: 0.12, 13: 0.11, 14: 0.10, 15: 0.09,
+    16: 0.08, 17: 0.075, 18: 0.07, 19: 0.06, 20: 0.05
+  };
+  return t[q] || 0.12;
+}
+
+function setCell(idTxt, idVal, idJudge, txt, val, judge) {
+  $(idTxt).textContent = txt;
+  $(idVal).textContent = val;
+  $(idJudge).innerHTML = judge;
+}
+function ok(t)  { return '<span class="badge b-ok">✓ ' + t + '</span>'; }
+function bad(t) { return '<span class="badge b-bad">✗ ' + t + '</span>'; }
+function warn(t){ return '<span class="badge b-warn">! ' + t + '</span>'; }
+
+function calc() {
+  const W = Math.max(1, +$("w").value || 1);
+  const H = Math.max(1, +$("h").value || 1);
+  const FPS = Math.max(1, +$("fps").value || 1);
+  const q = Math.min(20, Math.max(5, +$("q").value || 12));
+
+  const S = SENSORS[+selS.value];
+  const I = IFACES[+selI.value];
+  const sensorMax = S.mpix * 1e6;          // 像素/秒
+  const ifaceMax  = I.mb  * 1e6;           // 字节/秒
+
+  const px = W * H;                        // 单帧像素
+  const pixRate = px * FPS;                // 像素/秒
+  const rawBytes = pixRate * 2;            // RGB565
+  const jpgBytes = px * bytesPerPx(q);     // 单帧 JPEG 字节
+  const jpgRate  = jpgBytes * FPS;
+  const expMs    = 1000 / FPS;
+  const serialBps = 921600 / 10;           // 约 92160 字节/秒
+
+  /* --- 1. 像素率 --- */
+  setCell("c1", "v1", "j1",
+    fmt(pixRate / 1e6, 1) + " Mpx/s",
+    "上限 " + fmt(sensorMax / 1e6, 0) + " Mpx/s",
+    pixRate <= sensorMax ? ok("够") : bad("差 " + fmt(pixRate / sensorMax, 1) + " 倍"));
+
+  /* --- 2. raw 带宽 --- */
+  setCell("c2", "v2", "j2",
+    fmt(mbps(rawBytes), 1) + " MB/s",
+    "上限 " + fmt(I.mb, 0) + " MB/s",
+    rawBytes <= ifaceMax ? ok("够") : bad("超 " + fmt(rawBytes / ifaceMax, 1) + " 倍"));
+
+  /* --- 3. JPEG 带宽 --- */
+  setCell("c3", "v3", "j3",
+    fmt(mbps(jpgRate), 2) + " MB/s（" + fmt(jpgBytes / 1024, 0) + " KB/帧）",
+    "接口占用 " + fmt(jpgRate / ifaceMax * 100, 0) + "%",
+    jpgRate <= ifaceMax ? ok("轻松") : bad("超了"));
+
+  /* --- 4. 曝光 --- */
+  setCell("c4", "v4", "j4",
+    fmt(expMs, 1) + " ms", "1/" + FPS + " 秒",
+    expMs >= 60 ? warn("要求就高") : ok("正常"));
+
+  /* --- 5. SD --- */
+  const sdOk = jpgRate <= 10e6;
+  setCell("c5", "v5", "j5",
+    fmt(mbps(jpgRate), 2) + " MB/s", sdOk ? "可以" : "吃紧",
+    sdOk ? ok("能录") : bad("超过 10MB/s"));
+
+  /* --- 6. 串口 --- */
+  const secFrame = jpgBytes / serialBps;
+  setCell("c6", "v6", "j6",
+    fmt(secFrame, 2) + " 秒/帧", "≈ " + fmt(1 / secFrame, 1) + " fps",
+    secFrame <= 0.1 ? ok("很快") : (secFrame <= 0.5 ? warn("偏慢") : bad("太慢")));
+
+  /* --- 综合结论 --- */
+  const v = $("verdict");
+  const rawOK = rawBytes <= ifaceMax;
+  const pxOK = pixRate <= sensorMax;
+
+  let cls = "v-ok", title = "✅ 可以跑", body = "";
+  if (!pxOK) {
+    cls = "v-bad"; title = "❌ 传感器做不到";
+    body = "像素率超了 " + fmt(pixRate / sensorMax, 1) + " 倍。" +
+      "要么把帧率降到 " + fmt(30 / (pixRate / sensorMax), 0) + " fps 左右，" +
+      "要么换像素率更高的传感器（如 OV5640 约 7600 万像素/秒）。";
+  } else if (!rawOK) {
+    cls = "v-warn"; title = "⚠️ raw 像素传不动，必须用 JPEG";
+    body = "raw RGB565 需要 " + fmt(mbps(rawBytes), 0) + " MB/s，接口只有 " + fmt(I.mb, 0) +
+      " MB/s。改用传感器内部 JPEG 后只要 " + fmt(mbps(jpgRate), 1) + " MB/s ✓" +
+      "（代价：要软件解码）。raw 帧率上限 ≈ " + fmt(ifaceMax / (px * 2), 1) + " fps。";
+  } else {
+    body = "像素率 " + fmt(pixRate / 1e6, 1) + " Mpx/s、raw " + fmt(mbps(rawBytes), 0) +
+      " MB/s 都在范围内 ✓";
+  }
+  v.className = "verdict " + cls;
+  v.innerHTML = "<b>" + title + "</b><br>" + body;
+
+  /* --- 提示 --- */
+  const tips = [];
+  tips.push("raw 帧率上限 = min(传感器" + fmt(sensorMax / 1e6, 0) + "M / 单帧" +
+    fmt(px / 1e6, 2) + "M, 接口" + fmt(I.mb, 0) + "MB / (单帧×2)) = " +
+    fmt(Math.min(sensorMax / px, ifaceMax / (px * 2)), 1) + " fps");
+  if (FPS >= 30) tips.push("30 帧时曝光最多 " + fmt(1000 / FPS, 0) + " ms，暗环境会自动降帧 → 先补光");
+  if (!rawOK && jpgRate <= ifaceMax) tips.push("走 JPEG 时别忘了：<b>识别要解码</b>，解码开销要算进 CPU 预算");
+  $("hint").innerHTML = tips.map(t => "· " + t).join("<br>");
+}
+
+/* ---------------- 绑定 ---------------- */
+["w", "h", "fps", "q", "sensor", "iface"].forEach(id => {
+  $(id).addEventListener("input", calc);
+  $(id).addEventListener("change", calc);
+});
+calc();
+</script>
+</body>
+</html>
